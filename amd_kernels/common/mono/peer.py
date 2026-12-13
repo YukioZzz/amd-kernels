@@ -56,30 +56,34 @@ class PeerBuffer:
         self.rank = rank
         self._opened: list[int] = []
         addresses = [self.local]
-        if npes > 1:
-            handles = UncachedIpcHeap.gather_object_list_via_broadcast(
-                group, UncachedIpcHeap.get_mem_handle_bytes(self.local)
-            )
-            addresses, failure = [], None
-            try:
-                for peer, handle in enumerate(handles):
-                    if peer == rank:
-                        addresses.append(self.local)
-                    else:
-                        base = UncachedIpcHeap.open_mem_handle(handle)
-                        self._opened.append(base)
-                        addresses.append(base)
-            except RuntimeError as err:  # every rank must still reach the agreement
-                failure = err
-            if not tp_agree(failure is None, group):
-                self.close()
-                raise RuntimeError(
-                    "peer memory handshake failed on "
-                    f"{'this' if failure else 'another'}"
-                    " TP rank"
-                ) from failure
-        self.addresses = torch.tensor(addresses, dtype=torch.int64, device=device)
-        self.host_addresses = tuple(addresses)
+        try:
+            if npes > 1:
+                handles = UncachedIpcHeap.gather_object_list_via_broadcast(
+                    group, UncachedIpcHeap.get_mem_handle_bytes(self.local)
+                )
+                addresses, failure = [], None
+                try:
+                    for peer, handle in enumerate(handles):
+                        if peer == rank:
+                            addresses.append(self.local)
+                        else:
+                            base = UncachedIpcHeap.open_mem_handle(handle)
+                            self._opened.append(base)
+                            addresses.append(base)
+                except RuntimeError as err:  # every rank must still reach the agreement
+                    failure = err
+                if not tp_agree(failure is None, group):
+                    self.close()
+                    raise RuntimeError(
+                        "peer memory handshake failed on "
+                        f"{'this' if failure else 'another'}"
+                        " TP rank"
+                    ) from failure
+            self.addresses = torch.tensor(addresses, dtype=torch.int64, device=device)
+            self.host_addresses = tuple(addresses)
+        except Exception:
+            self.close()
+            raise
 
     def close(self) -> None:
         """Close the peer mappings and free the local buffer; idempotent. Only once no

@@ -69,11 +69,19 @@ def worker(rank, errors, measure=None, requested_lengths=None, layouts=None, que
                     "seq_lens": lengths.to(device), "query_start_loc": queries.to(device),
                     "dst_block_table": dst.to(device), "max_local_pages": pages, "dst_index_offset": offset,
                     "index_row_bytes": index_width, "tiled_fp4": tiled}
+        misaligned_stride = torch.empty_strided(
+            args["mla_cache"].shape, (64 * width + 2, width, 1), dtype=torch.uint8, device=device
+        )
+        misaligned_base_buf = torch.empty(args["mla_cache"].numel() + 2, dtype=torch.uint8, device=device)
+        misaligned_base = misaligned_base_buf[2:].view(args["mla_cache"].shape)
         for invalid in ({"seq_lens": args["seq_lens"].to(torch.int64)},
                         {"index_row_bytes": 17}, {"dst_index_offset": nbytes},
                         {"max_local_pages": pages + 1},
                         {"mla_cache": args["mla_cache"][:, :, ::2]},
-                        {"index_cache": args["index_cache"][:, ::2, :]}):
+                        {"index_cache": args["index_cache"][:, ::2, :]},
+                        {"mla_cache": misaligned_stride},
+                        {"mla_cache": misaligned_base},
+                        {"max_local_pages": 0, "index_cache": args["index_cache"][:, :32, :].contiguous()}):
             try:
                 comm.gather(**(args | invalid))
             except ValueError:
