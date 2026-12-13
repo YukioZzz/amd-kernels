@@ -47,7 +47,7 @@ EXCHANGE_OFF = 2048
 def compile_exchange_barrier():
     """One CTA per GPU rendezvous on the current stream, also in graph replay."""
 
-    @flyc.kernel(known_block_size=[64, 1, 1])
+    @flyc.kernel(name="dcp8_shardq_exchange_barrier", known_block_size=[64, 1, 1])
     def barrier(
         b0: fx.Int64,
         b1: fx.Int64,
@@ -229,11 +229,12 @@ def compile_context_push(
         bases = (b0, b1, b2, b3, b4, b5, b6, b7)
         mine = _sel8(rank, bases)
 
-        state_rsrc = buffer_ops.create_buffer_resource_from_addr(
-            state, num_records_bytes=8
-        )
-        epoch = _load_i32(state_rsrc, 0)
+        epoch = fx.Int32(0)
         if synchronize:
+            state_rsrc = buffer_ops.create_buffer_resource_from_addr(
+                state, num_records_bytes=8
+            )
+            epoch = _load_i32(state_rsrc, 0)
             if (bid == 0) & (tx < WORLD):
                 _flag_store(
                     _sel8(tx, bases) + FREE_OFF + fx.Int64(rank * (LINE_WORDS * 4)),
@@ -279,7 +280,7 @@ def compile_context_push(
             )
             mla_dsts = [
                 buffer_ops.create_buffer_resource_from_addr(
-                    base + DATA_OFF, num_records_bytes=workspace_bytes
+                    base + DATA_OFF, num_records_bytes=dst_index_offset
                 )
                 for base in bases
             ]
